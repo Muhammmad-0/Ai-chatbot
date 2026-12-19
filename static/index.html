@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Support Assistant</title>
+<style>
+:root{--bg:#e9edf4;--panel:#fff;--ink:#16202e;--muted:#6b7688;--line:#dfe4ee;--bot:#eef1f7;--accent:#2f4bdb;--accent-ink:#fff;--ok:#1f9d6b;--shadow:0 20px 50px rgba(22,32,46,.12)}
+@media (prefers-color-scheme:dark){:root{--bg:#0e131c;--panel:#161d29;--ink:#e8ecf4;--muted:#8d98ab;--line:#263042;--bot:#212b3b;--accent:#5b78ff;--accent-ink:#0b1020;--ok:#43c493;--shadow:0 20px 50px rgba(0,0,0,.45)}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;justify-content:center;align-items:center;padding:16px}
+.app{width:100%;max-width:720px;height:min(100%,780px);background:var(--panel);border-radius:18px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.avatar{width:38px;height:38px;border-radius:12px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:700}
+.title{flex:1;min-width:0}.title h1{font-size:16px;margin:0;font-weight:650}
+.status{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.status i{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+button{font:inherit;color:inherit;cursor:pointer}
+.ghost{background:none;border:1px solid var(--line);border-radius:10px;padding:7px 12px;color:var(--muted);display:flex;gap:6px;align-items:center;transition:background .2s,color .2s}
+.ghost:hover{background:var(--bot);color:var(--ink)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#log{flex:1;overflow-y:auto;padding:20px 18px 8px;display:flex;flex-direction:column;gap:14px;scroll-behavior:smooth}
+.row{display:flex;flex-direction:column;max-width:82%;animation:in .28s ease-out both}
+.row.user{align-self:flex-end;align-items:flex-end}.row.bot{align-self:flex-start}
+.meta{font-size:12px;color:var(--muted);margin:0 6px 3px}
+.bubble{padding:10px 14px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.bot .bubble{background:var(--bot);border-bottom-left-radius:5px}
+.user .bubble{background:var(--accent);color:var(--accent-ink);border-bottom-right-radius:5px}
+.error .bubble{background:transparent;border:1px solid #d9534f;color:#d9534f}
+.typing .bubble{display:flex;gap:5px;padding:14px 16px}
+.typing b{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:dot 1.1s infinite ease-in-out}
+.typing b:nth-child(2){animation-delay:.15s}.typing b:nth-child(3){animation-delay:.3s}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:4px 18px 10px;animation:in .25s ease-out both}
+.chip{background:var(--panel);border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:6px 14px;font-size:13.5px;transition:background .2s,color .2s}
+.chip:hover{background:var(--accent);color:var(--accent-ink)}
+form{display:flex;gap:10px;padding:12px 18px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+input{flex:1;min-width:0;font:inherit;color:var(--ink);background:var(--bot);border:1px solid transparent;border-radius:12px;padding:11px 14px;transition:border-color .2s}
+input:focus{outline:none;border-color:var(--accent)}
+#send{background:var(--accent);color:var(--accent-ink);border:0;border-radius:12px;padding:0 18px;font-weight:600;transition:opacity .2s,transform .15s}
+#send:disabled{opacity:.4;cursor:not-allowed}#send:not(:disabled):active{transform:scale(.96)}
+@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes dot{0%,60%,100%{transform:translateY(0);opacity:.5}30%{transform:translateY(-5px);opacity:1}}
+@media (max-width:520px){body{padding:0}.app{height:100%;border-radius:0}.row{max-width:90%}.ghost span{display:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<main class="app">
+  <header>
+    <div class="avatar" aria-hidden="true">S</div>
+    <div class="title"><h1>Support Assistant</h1><div class="status"><i></i>Online</div></div>
+    <button class="ghost" id="clear" type="button" aria-label="Clear chat">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/></svg><span>Clear chat</span>
+    </button>
+  </header>
+  <section id="log" role="log" aria-live="polite" aria-label="Conversation"></section>
+  <div class="chips" id="chips" hidden></div>
+  <form id="form" autocomplete="off">
+    <input id="input" maxlength="500" placeholder="Type your question" aria-label="Message">
+    <button id="send" type="submit" disabled>Send</button>
+  </form>
+</main>
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const log = $("#log"), chips = $("#chips"), input = $("#input"), send = $("#send");
+  const sid = (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/[^\w-]/g, "");
+  let chain = Promise.resolve(), generation = 0;
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const time = () => new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  const scroll = () => { log.scrollTop = log.scrollHeight; };
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;   // textContent: never interpret HTML
+    return n;
+  }
+  function addMessage(role, text, label, extra = "") {
+    const row = el("div", `row ${role} ${extra}`);
+    row.append(el("div", "meta", label ? `${label} · ${time()}` : time()), el("div", "bubble", text));
+    log.append(row); scroll();
+  }
+  function showTyping() {
+    const row = el("div", "row bot typing"), bubble = el("div", "bubble");
+    bubble.append(el("b"), el("b"), el("b"));
+    row.append(bubble); row.setAttribute("aria-label", "Assistant is typing");
+    log.append(row); scroll(); return row;
+  }
+  function setChips(list) {
+    chips.replaceChildren(...list.map(t => {
+      const b = el("button", "chip", t); b.type = "button";
+      b.addEventListener("click", () => submit(t)); return b;
+    }));
+    chips.hidden = list.length === 0; scroll();
+  }
+  async function api(path, payload) {
+    const res = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({session: sid, ...payload})});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Request failed");
+    return data;
+  }
+  async function present(reply, gen) {
+    const typing = showTyping();
+    await sleep(Math.min(1400, 500 + reply.text.length * 10));
+    typing.remove();
+    if (gen !== generation) return;
+    addMessage("bot", reply.text, reply.category);
+    setChips(reply.suggestions);
+  }
+  async function deliver(text, gen) {
+    try {
+      const data = await api("/api/chat", {message: text});
+      for (const r of data.replies) await present(r, gen);
+    } catch (err) {
+      if (gen === generation) addMessage("bot", `${err.message}. Please try again.`, "System", "error");
+    }
+  }
+  function submit(raw) {
+    const text = raw.trim();
+    if (!text) return;
+    chips.hidden = true;
+    const gen = generation;
+    // Client-side FIFO: each message is shown and answered in turn, so a question stays next to its reply.
+    chain = chain.then(() => {
+      if (gen !== generation) return null;
+      addMessage("user", text);
+      return deliver(text, gen);
+    });
+  }
+  const offline = () => addMessage("bot", "Can't reach the server. Check that it is running.", "System", "error");
+  function welcome() {
+    const gen = generation;
+    chain = chain.then(async () => {
+      try {
+        const res = await fetch("/api/welcome");
+        if (!res.ok) throw new Error("welcome failed");
+        await present(await res.json(), gen);
+      } catch (_) { if (gen === generation) offline(); }
+    });
+  }
+
+  $("#form").addEventListener("submit", e => { e.preventDefault(); const v = input.value; input.value = ""; send.disabled = true; submit(v); input.focus(); });
+  input.addEventListener("input", () => { send.disabled = !input.value.trim(); });
+  $("#clear").addEventListener("click", async () => {
+    generation++; chain = Promise.resolve();
+    log.replaceChildren(); chips.hidden = true;
+    try { await api("/api/clear", {}); } catch (_) { /* server session is recreated on next message */ }
+    welcome();
+  });
+  welcome();
+  input.focus();
+})();
+</script>
+</body>
+</html>
